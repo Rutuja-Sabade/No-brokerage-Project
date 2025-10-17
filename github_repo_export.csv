@@ -1,0 +1,153 @@
+path,type,description,content
+backend/server.js,backend,Express server handling API requests for property search and summaries.,"import express from ""express"";
+import cors from ""cors"";
+import bodyParser from ""body-parser"";
+import fs from ""fs"";
+import path from ""path"";
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+
+const PORT = process.env.PORT || 5000;
+const dataPath = path.join(""backend"", ""merged_projects.json"");
+
+let projects = [];
+if (fs.existsSync(dataPath)) {
+  projects = JSON.parse(fs.readFileSync(dataPath, ""utf-8""));
+  console.log(`Loaded ${projects.length} projects`);
+}
+
+function parseQuery(query) {
+  const text = query.toLowerCase();
+  const cityMatch = /(pune|mumbai|bangalore|hyderabad|delhi|noida)/.exec(text);
+  const city = cityMatch ? cityMatch[1] : """";
+
+  const bhkMatch = /(\d)\s?bhk/.exec(text);
+  const bhk = bhkMatch ? `${bhkMatch[1]}BHK` : """";
+
+  const budgetMatch = /under\s*₹?\s*([\d\.]+)\s*(l|cr)/i.exec(text);
+  let budget = null;
+  if (budgetMatch) {
+    let amount = parseFloat(budgetMatch[1]);
+    budget = budgetMatch[2].toLowerCase() === ""l"" ? amount * 1e5 : amount * 1e7;
+  }
+
+  const statusMatch = /(ready|under\s*construction)/i.exec(text);
+  const status = statusMatch ? statusMatch[1] : """";
+
+  return { city, bhk, budget, status };
+}
+
+function searchProjects({ city, bhk, budget, status }) {
+  let results = [...projects];
+
+  if (city)
+    results = results.filter(p =>
+      (p.city || """").toLowerCase().includes(city.toLowerCase())
+    );
+
+  if (bhk)
+    results = results.filter(
+      p =>
+        (p.sample_configuration || """").toLowerCase().includes(bhk.toLowerCase()) ||
+        (p.configuration || """").toLowerCase().includes(bhk.toLowerCase())
+    );
+
+  if (budget)
+    results = results.filter(p => {
+      const price = parseFloat(p.price || p.price_variant || 0);
+      return !isNaN(price) && price <= budget;
+    });
+
+  if (status)
+    results = results.filter(p =>
+      (p.status || """").toLowerCase().includes(status.toLowerCase())
+    );
+
+  return results.slice(0, 10);
+}
+
+function generateSummary(filters, results) {
+  const { city, bhk, budget } = filters;
+  if (results.length === 0)
+    return `No ${bhk || """"} homes found in ${city || ""requested city""} under ₹${budget / 1e7} Cr.`;
+
+  const localities = [...new Set(results.map(r => r.locality || r.landmark_addr))].filter(Boolean);
+  return `Found ${results.length} ${bhk || """"} listings in ${city || ""your selected area""} under ₹${(budget / 1e7).toFixed(1)} Cr. 
+  Popular areas include ${localities.slice(0, 3).join("", "")}.`;
+}
+
+app.post(""/api/query"", (req, res) => {
+  const query = req.body.query || """";
+  const filters = parseQuery(query);
+  const results = searchProjects(filters);
+  const summary = generateSummary(filters, results);
+
+  res.json({
+    summary,
+    count: results.length,
+    filters,
+    results: results.map(r => ({
+      title: r.projectName || ""Unnamed Project"",
+      city: r.city,
+      locality: r.locality || r.landmark_addr,
+      bhk: r.sample_configuration || r.configuration,
+      price: r.price || r.price_variant,
+      projectName: r.projectName,
+      possession: r.status,
+      amenities: (r.amenities || """").split("","").slice(0, 3),
+      url: `/project/${r.projectName?.replace(/\s+/g, ""-"").toLowerCase()}`
+    }))
+  });
+});
+
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));"
+backend/package.json,config,Defines backend dependencies and startup script.,"{
+  ""name"": ""real-estate-ai-backend"",
+  ""version"": ""1.0.0"",
+  ""main"": ""server.js"",
+  ""type"": ""module"",
+  ""dependencies"": {
+    ""express"": ""^4.19.2"",
+    ""cors"": ""^2.8.5"",
+    ""body-parser"": ""^1.20.2""
+  },
+  ""scripts"": {
+    ""start"": ""node server.js""
+  }
+}"
+backend/.env.example,config,Environment variable example file for API keys and port configuration.,"# Example Environment Variables
+PORT=5000
+OPENAI_API_KEY=your_api_key_here"
+frontend/src/App.jsx,frontend,React main entry component connecting chat and property cards.,"import React from 'react';
+import ChatWindow from './components/ChatWindow';
+import './App.css';
+
+function App() {
+  return (
+    <div className=""App"">
+      <h1>Real Estate AI Chatbot</h1>
+      <ChatWindow />
+    </div>
+  );
+}
+
+export default App;"
+README.md,doc,Project documentation and setup guide.,"# Real Estate AI Chatbot
+
+A simple AI-powered chatbot that helps users find real estate listings using natural language.
+
+## Features
+- Understands queries like “2BHK in Pune under ₹1.2 Cr”
+- Filters based on CSV data (city, BHK, budget, status)
+- Returns property summaries and cards
+
+## Setup
+1️⃣ Clone the repo  
+2️⃣ Install backend and frontend dependencies  
+3️⃣ Start both servers
+
+## Example API
+POST /api/query  
+{ ""query"": ""3BHK in Pune under ₹1.2 Cr"" }"

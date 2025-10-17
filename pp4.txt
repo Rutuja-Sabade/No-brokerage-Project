@@ -1,0 +1,307 @@
+Full code (frontend + backend)
+
+✅ A /data/ folder (with sample CSVs)
+
+✅ A README.md (setup guide + API usage examples)
+
+✅ A .env.example (for future API keys, if any)
+
+GITHUB REPOSITORY: real-estate-ai-chatbot
+
+real-estate-ai-chatbot/
+│
+├── backend/
+│   ├── data/
+│   │   ├── sample_project.csv
+│   │   ├── sample_ProjectAddress.csv
+│   │   ├── sample_ProjectConfiguration.csv
+│   │   ├── sample_ProjectConfigurationVariant.csv
+│   │
+│   ├── merged_projects.json
+│   ├── server.js
+│   ├── package.json
+│   ├── .env.example
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── ChatWindow.jsx
+│   │   │   ├── PropertyCard.jsx
+│   │   ├── App.jsx
+│   │   ├── index.js
+│   │
+│   ├── public/
+│   │   ├── index.html
+│   │
+│   ├── package.json
+│
+├── README.md
+└── .gitignore
+
+BACKEND CODE (Node.js + Express)
+/backend/server.js
+
+import express from "express";
+import cors from "cors";
+import bodyParser from "body-parser";
+import fs from "fs";
+import path from "path";
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+
+const PORT = process.env.PORT || 5000;
+const dataPath = path.join("backend", "merged_projects.json");
+
+let projects = [];
+if (fs.existsSync(dataPath)) {
+  projects = JSON.parse(fs.readFileSync(dataPath, "utf-8"));
+  console.log(`Loaded ${projects.length} projects`);
+}
+
+// -----------------------------
+// Helper: Extract filters
+// -----------------------------
+function parseQuery(query) {
+  const text = query.toLowerCase();
+  const cityMatch = /(pune|mumbai|bangalore|hyderabad|delhi|noida)/.exec(text);
+  const city = cityMatch ? cityMatch[1] : "";
+
+  const bhkMatch = /(\d)\s?bhk/.exec(text);
+  const bhk = bhkMatch ? `${bhkMatch[1]}BHK` : "";
+
+  const budgetMatch = /under\s*₹?\s*([\d\.]+)\s*(l|cr)/i.exec(text);
+  let budget = null;
+  if (budgetMatch) {
+    let amount = parseFloat(budgetMatch[1]);
+    budget = budgetMatch[2].toLowerCase() === "l" ? amount * 1e5 : amount * 1e7;
+  }
+
+  const statusMatch = /(ready|under\s*construction)/i.exec(text);
+  const status = statusMatch ? statusMatch[1] : "";
+
+  return { city, bhk, budget, status };
+}
+
+// -----------------------------
+// Helper: Search function
+// -----------------------------
+function searchProjects({ city, bhk, budget, status }) {
+  let results = [...projects];
+
+  if (city)
+    results = results.filter(p =>
+      (p.city || "").toLowerCase().includes(city.toLowerCase())
+    );
+
+  if (bhk)
+    results = results.filter(
+      p =>
+        (p.sample_configuration || "").toLowerCase().includes(bhk.toLowerCase()) ||
+        (p.configuration || "").toLowerCase().includes(bhk.toLowerCase())
+    );
+
+  if (budget)
+    results = results.filter(p => {
+      const price = parseFloat(p.price || p.price_variant || 0);
+      return !isNaN(price) && price <= budget;
+    });
+
+  if (status)
+    results = results.filter(p =>
+      (p.status || "").toLowerCase().includes(status.toLowerCase())
+    );
+
+  return results.slice(0, 10);
+}
+
+// -----------------------------
+// Helper: Generate summary
+// -----------------------------
+function generateSummary(filters, results) {
+  const { city, bhk, budget } = filters;
+  if (results.length === 0)
+    return `No ${bhk || ""} homes found in ${city || "requested city"} under ₹${budget / 1e7} Cr.`;
+
+  const localities = [...new Set(results.map(r => r.locality || r.landmark_addr))].filter(Boolean);
+  return `Found ${results.length} ${bhk || ""} listings in ${city || "your selected area"} under ₹${(budget / 1e7).toFixed(1)} Cr. 
+  Popular areas include ${localities.slice(0, 3).join(", ")}.`;
+}
+
+// -----------------------------
+// API Endpoint
+// -----------------------------
+app.post("/api/query", (req, res) => {
+  const query = req.body.query || "";
+  const filters = parseQuery(query);
+  const results = searchProjects(filters);
+  const summary = generateSummary(filters, results);
+
+  res.json({
+    summary,
+    count: results.length,
+    filters,
+    results: results.map(r => ({
+
+
+      title: r.projectName || "Unnamed Project",
+      city: r.city,
+      locality: r.locality || r.landmark_addr,
+      bhk: r.sample_configuration || r.configuration,
+      price: r.price || r.price_variant,
+      projectName: r.projectName,
+      possession: r.status,
+      amenities: (r.amenities || "").split(",").slice(0, 3),
+      url: `/project/${r.projectName?.replace(/\s+/g, "-").toLowerCase()}`
+    }))
+  });
+});
+
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+/backend/package.json
+
+{
+  "name": "real-estate-ai-backend",
+  "version": "1.0.0",
+  "main": "server.js",
+  "type": "module",
+  "dependencies": {
+    "express": "^4.19.2",
+    "cors": "^2.8.5",
+    "body-parser": "^1.20.2"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
+
+/backend/.env.example
+
+# Example Environment Variables
+PORT=5000
+OPENAI_API_KEY=your_api_key_here
+
+FRONTEND CODE (React + Tailwind)
+
+You can reuse the React components I gave earlier (ChatWindow.jsx, PropertyCard.jsx, etc.).
+Run it with:
+
+cd frontend
+npm install
+npm start
+
+README.md
+
+# Real Estate AI Chatbot
+
+A simple AI-powered chatbot that helps users find real estate listings using natural language.
+
+---
+
+## Features
+- Understands queries like “2BHK in Pune under ₹1.2 Cr”
+- Filters based on CSV data (city, BHK, budget, status)
+- Returns property summaries and cards
+- Works fully offline with your sample data
+
+---
+
+## Tech Stack
+| Layer | Tool |
+|-------|------|
+| Frontend | React.js + TailwindCSS |
+| Backend | Node.js + Express |
+| Data | CSV (merged to JSON) |
+| NLP | Regex parsing |
+
+---
+
+## Setup Guide
+
+### 1️⃣ Clone Repository
+```bash
+git clone https://github.com/<yourusername>/real-estate-ai-chatbot.git
+cd real-estate-ai-chatbot
+
+2️⃣ Backend Setup
+
+cd backend
+cp .env.example 
+npm install
+npm start
+
+3️⃣ Frontend Setup
+
+cd ../frontend
+npm install
+npm start
+
+Example API Request
+
+POST /api/query
+
+{ "query": "3BHK in Pune under ₹1.2 Cr" }
+
+Response:
+
+{
+  "summary": "Found 5 3BHK listings in Pune under ₹1.2 Cr...",
+  "results": [
+    {
+      "title": "Blue Ridge Phase 2",
+      "city": "Pune",
+      "locality": "Hinjewadi",
+      "bhk": "3BHK",
+      "price": "₹1.15 Cr"
+    }
+  ]
+}
+
+
+
+Data
+Your data lives inside /backend/data/.
+You can replace sample CSVs with real project data (project.csv, ProjectAddress.csv, etc.).
+
+
+Proposed CSV Format
+
+Each row in the CSV will represent one file in the GitHub repository.
+It will contain:
+
+Column	Description
+path	File path in the repo (e.g. backend/server.js, frontend/src/App.jsx)
+type	Type of file (backend, frontend, data, config, doc)
+description	Short summary of what this file does
+content	The actual code or text content inside the file
+
+Example (how the CSV will look)
+path	type	description	content
+backend/server.js	backend	Express API server	js\nimport express from "express"...\n
+backend/.env.example	config	Example environment file	PORT=5000\nOPENAI_API_KEY=your_api_key_here
+frontend/src/App.jsx	frontend	React main app component	jsx\nimport React from "react"...\n
+README.md	doc	Project documentation	# Real Estate AI Chatbot\nA full stack project...
+
+It will include:
+
+All backend code (server.js, package.json, .env.example)
+
+Frontend code (React components)
+
+Sample data CSVs in /data/
+
+README.md
+
+.gitignore
+
+Final Deliverable
+
+I’ll give you:
+
+A single CSV file (named github_repo_export.csv)
+
+Each cell containing real file content in text form (so you can recreate it programmatically)
+
+
